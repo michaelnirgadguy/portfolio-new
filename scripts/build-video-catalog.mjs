@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { getBunnyEmbedUrl } from "../lib/bunny-player.mjs";
 
 const CATALOG_URL =
   "https://docs.google.com/spreadsheets/d/e/2PACX-1vQsyffgrGna9bQ93whnV7qqpjQxFvUx2uzrLlKlt96APcNyo603v9i7C-eKk_3pVtnWDSd_ervGcx3W/pub?output=csv";
@@ -113,6 +114,11 @@ function parseRequiredString(row, index, header) {
   return value;
 }
 
+function parseVideoUrl(row, index) {
+  const url = parseRequiredString(row, index, "url");
+  return getBunnyEmbedUrl(url) ?? url;
+}
+
 function parseOptionalString(row, index) {
   const value = getCell(row, index).trim();
   return value ? value : null;
@@ -159,7 +165,7 @@ async function fetchCatalog() {
   return rows.slice(1).map((row) => ({
     id: parseRequiredString(row, headerIndex.id, "id"),
     title: parseRequiredString(row, headerIndex.title, "title"),
-    url: parseRequiredString(row, headerIndex.url, "url"),
+    url: parseVideoUrl(row, headerIndex.url),
     thumbnail: parseRequiredString(row, headerIndex.thumbnail, "thumbnail"),
     client: parseOptionalString(row, headerIndex.client),
     description: parseOptionalString(row, headerIndex.description),

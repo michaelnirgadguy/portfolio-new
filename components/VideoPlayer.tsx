@@ -560,7 +560,7 @@ export default function VideoPlayer({
             title={title ?? "Video player"}
             className="h-full w-full"
             frameBorder="0"
-            loading="lazy"
+            loading={isBunny && autoplay ? "eager" : "lazy"}
             referrerPolicy="strict-origin-when-cross-origin"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen

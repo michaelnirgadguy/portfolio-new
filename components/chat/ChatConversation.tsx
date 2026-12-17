@@ -150,6 +150,13 @@ export default function ChatConversation({
 
   return (
     <section className="relative flex flex-1 flex-col overflow-hidden">
+      {/* Start the connection while Mimsy thinks, without fetching any video. */}
+      {isTyping && !isRunningAct1 && (
+        <>
+          <link rel="preconnect" href="https://player.mediadelivery.net" />
+          <link rel="preconnect" href="https://assets.mediadelivery.net" />
+        </>
+      )}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto flex h-full w-full max-w-[50rem] flex-col space-y-4 px-4 pb-40 pt-6 sm:pb-36 md:px-6 md:pb-32">
           {messages.map((msg) => (

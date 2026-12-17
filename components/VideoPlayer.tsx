@@ -2,6 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { getBunnyEmbedUrl } from "@/lib/bunny-player.mjs";
 
 type Props = {
   url: string; // Bunny iframe URL or YouTube URL
@@ -86,12 +87,13 @@ export default function VideoPlayer({
 
   const SCRUB_SUPPRESS_MS = 800;
 
-  const isBunny = url.includes("iframe.mediadelivery.net");
+  const bunnySrc = getBunnyEmbedUrl(url);
+  const isBunny = bunnySrc !== null;
   const youTubeId = isBunny ? null : extractYouTubeId(url);
 
   let src: string | null = null;
   if (isBunny) {
-    src = url;
+    src = bunnySrc;
   } else if (youTubeId) {
     const params = new URLSearchParams();
     if (autoplay) {
@@ -559,6 +561,7 @@ export default function VideoPlayer({
             className="h-full w-full"
             frameBorder="0"
             loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
             allowFullScreen
           />

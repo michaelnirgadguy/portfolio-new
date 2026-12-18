@@ -357,6 +357,20 @@ export function useChatController(initialVideos: VideoItem[]) {
     [handlePlayed5s, trackSeenVideo],
   );
 
+  // A connection can drop after playback begins. Keep the selected video
+  // in history and provide a local caption without making another paid call.
+  const recoverSelection = (player: ReturnType<typeof startPlayer>, userText: string) => {
+    const description = videosById.get(player.videoId)?.description?.trim();
+    const sentence = description?.match(/^.{30,220}?[.!?](?=\s|$)/)?.[0];
+    const text = sentence ? sentence[0].toUpperCase() + sentence.slice(1) : "Roll the tape! 🐹";
+    const chips = ["Show me another video", "Tell me about this one", "Show all videos"];
+    player.finish(text, chips);
+    setLog(compactLog([...log, { role: "user", content: userText }, {
+      role: "assistant",
+      content: JSON.stringify({ action: "show_videos", videoIds: [player.videoId], text, chips }),
+    }], MAX_LOG_ENTRIES));
+  };
+
   // Keep the player keyed and mounted while the rest of the reply arrives.
   const startPlayer = (videoId: string) => {
     const lineId = crypto.randomUUID();
@@ -386,11 +400,12 @@ export function useChatController(initialVideos: VideoItem[]) {
 
     setIsTyping(true);
     const player = startPlayer(video.id);
+    const selection = `<context> User opened video \"${video.title}\" (id: ${video.id}) from the mega card. </context>`;
 
     try {
       const response = await sendTurn({
         log,
-        userText: `<context> User opened video \"${video.title}\" (id: ${video.id}) from the mega card. </context>`,
+        userText: selection,
         syntheticAfterUser: syntheticMessage,
         seenVideoIds: getSeenVideoIds(),
       });
@@ -399,7 +414,7 @@ export function useChatController(initialVideos: VideoItem[]) {
       setLog(compactLog(response.nextLog, MAX_LOG_ENTRIES));
     } catch (err) {
       console.error(err);
-      player.finish(video.title);
+      recoverSelection(player, selection);
     } finally {
       setIsTyping(false);
     }
@@ -533,12 +548,7 @@ export function useChatController(initialVideos: VideoItem[]) {
     } catch (err) {
       console.error(err);
       if (player) {
-        const title = videosById.get(player.videoId)?.title || "Here you go!";
-        player.finish(title);
-        setLog(compactLog([...log, { role: "user", content: trimmed }, {
-          role: "assistant",
-          content: JSON.stringify({ action: "show_videos", videoIds: [player.videoId], text: title, chips: FALLBACK_CHIPS }),
-        }], MAX_LOG_ENTRIES));
+        recoverSelection(player, trimmed);
         return;
       }
       appendMessage({

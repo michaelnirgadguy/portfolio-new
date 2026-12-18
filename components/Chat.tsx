@@ -16,7 +16,7 @@ export default function Chat({ initialVideos }: { initialVideos: VideoItem[] }) 
     hasRunLanding,
     animateAct1Chips,
     activeChips,
-    dots,
+    voice,
     scrollRef,
     videosById,
     hasReachedActionLimit,
@@ -62,7 +62,7 @@ export default function Chat({ initialVideos }: { initialVideos: VideoItem[] }) 
       inputPlaceholder={chatInputPlaceholder}
       activeChips={activeChips}
       animateAct1Chips={animateAct1Chips}
-      dots={dots}
+      voice={voice}
       scrollRef={scrollRef}
       videosById={videosById}
       onInputChange={setInput}

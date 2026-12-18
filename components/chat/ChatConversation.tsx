@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, RefObject, useEffect, useRef } from "react";
-import { ArrowUp } from "lucide-react";
+import type { useDictation } from "@/hooks/useDictation";
+import { ArrowUp, Mic, Square, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import SystemLogBubble from "@/components/bubbles/SystemLogBubble";
 import HeroPlayerBubble from "@/components/bubbles/HeroPlayerBubble";
@@ -22,7 +23,7 @@ type ChatConversationProps = {
   inputPlaceholder: string;
   activeChips: string[];
   animateAct1Chips: boolean;
-  dots: number;
+  voice: ReturnType<typeof useDictation>;
   scrollRef: RefObject<HTMLDivElement>;
   videosById: Map<string, VideoItem>;
   onInputChange: (value: string) => void;
@@ -50,7 +51,7 @@ export default function ChatConversation({
   inputPlaceholder,
   activeChips,
   animateAct1Chips,
-  dots,
+  voice,
   scrollRef,
   videosById,
   onInputChange,
@@ -68,7 +69,22 @@ export default function ChatConversation({
   onStoppedEarly,
 }: ChatConversationProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const isInputDisabled = isTyping || isRunningAct1 || isActionLimitReached;
+  const isInputDisabled = isTyping || isRunningAct1 || isActionLimitReached || voice.busy;
+  const recording = voice.phase === "recording";
+  const status = recording
+    ? `Recording 0:${String(voice.seconds).padStart(2, "0")} / 0:30`
+    : voice.phase === "asking" ? "Allow microphone access…" : "Transcribing…";
+  const waiting = isTyping && !isRunningAct1;
+  const pending = messages.some(msg => msg.role === "assistant" && msg.pending);
+  const rows: Message[] = waiting && !pending
+    ? [...messages, { id: "pending", role: "assistant", text: "", pending: true }]
+    : messages;
+  const wheel = (
+    <div role="status" aria-label="Mimsy is thinking" className="h-10 w-10 overflow-hidden">
+      <div className="hamster-wheel hamster-wheel--small" aria-hidden="true" />
+    </div>
+  );
+  const slot = "flex shrink-0 min-h-[6rem] items-center sm:min-h-[4.5rem]";
   const isDesktop =
     typeof window !== "undefined" ? window.matchMedia("(min-width: 640px)").matches : false;
 
@@ -159,18 +175,15 @@ export default function ChatConversation({
       )}
       <div className="flex-1 overflow-y-auto">
         <div className="mx-auto flex h-full w-full max-w-[50rem] flex-col space-y-4 px-4 pb-40 pt-6 sm:pb-36 md:px-6 md:pb-32">
-          {messages.map((msg) => (
-            <div key={msg.id}>{renderMessage(msg)}</div>
-          ))}
-
-          {isTyping && !isRunningAct1 && (
-            <div className="flex w-full justify-start">
-              <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                <div className="hamster-wheel hamster-wheel--small" aria-label="hamster is thinking" />
-                <span className="sr-only">hamster is thinking{".".repeat(dots)}</span>
+          {rows.map((msg) => {
+            const intro = msg.role === "assistant" && msg.videoIntro;
+            const loading = msg.role === "assistant" && msg.pending;
+            return (
+              <div key={loading ? "pending" : msg.id} className={intro || loading ? slot : undefined}>
+                {loading ? wheel : renderMessage(msg)}
               </div>
-            </div>
-          )}
+            );
+          })}
 
           <div ref={scrollRef} />
         </div>
@@ -178,27 +191,56 @@ export default function ChatConversation({
 
       <div className="pointer-events-none fixed inset-x-0 bottom-3 z-30">
         <div className="relative mx-auto flex w-full max-w-[50rem] flex-col gap-2 px-4 md:px-6">
-          <form onSubmit={onSubmit} className="pointer-events-auto mx-auto w-full max-w-3xl">
-            <div className="glass-surface mx-auto flex items-center gap-2 rounded-full px-3 py-2">
-              <input
-                ref={inputRef}
-                value={input}
-                onChange={(event) => onInputChange(event.target.value)}
-                maxLength={280}
-                autoFocus={isDesktop}
-                placeholder={inputPlaceholder}
-                disabled={isInputDisabled}
-                className="flex-1 bg-transparent px-2 py-1 outline-none placeholder:text-muted-foreground disabled:opacity-50"
-              />
-              <Button
-                type="submit"
-                size="icon"
-                disabled={!hasRunLanding || isTyping || isRunningAct1 || isActionLimitReached}
-                variant="outlineAccent"
-                className="shrink-0 border-transparent hover:border-[hsl(var(--accent))]"
-              >
-                <ArrowUp className="h-5 w-5" strokeWidth={2.5} />
-              </Button>
+          <form onSubmit={event => voice.busy ? event.preventDefault() : onSubmit(event)} className="pointer-events-auto mx-auto w-full max-w-3xl">
+            {(voice.notice || recording) && (
+              <div role="status" className="glass-surface mb-2 rounded-2xl px-4 py-2 text-sm">
+                {recording ? "Stop to transcribe with OpenAI. Cancel to discard." : voice.notice}
+              </div>
+            )}
+            <div className="glass-surface mx-auto flex items-center gap-1 rounded-full px-2 py-1.5">
+              {voice.busy ? (
+                <>
+                  <button type="button" aria-label="Cancel dictation" onClick={voice.cancel}
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full">
+                    <X size={19} />
+                  </button>
+                  <span role="status" className="min-w-0 flex-1 text-sm tabular-nums">{status}</span>
+                  {recording && (
+                    <button type="button" onClick={voice.stop} aria-label="Stop and transcribe"
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-rose-600 text-white">
+                      <Square size={16} fill="currentColor" />
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <input
+                    ref={inputRef}
+                    value={input}
+                    onChange={(event) => onInputChange(event.target.value)}
+                    maxLength={280}
+                    autoFocus={isDesktop}
+                    placeholder={inputPlaceholder}
+                    disabled={isInputDisabled}
+                    className="min-w-0 flex-1 bg-transparent px-2 py-1 outline-none placeholder:text-muted-foreground disabled:opacity-50"
+                  />
+                  <button type="button" onClick={voice.start} disabled={isInputDisabled || input.length >= 280}
+                    aria-label="Dictate a message" title="Dictate with OpenAI"
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-black/5 disabled:opacity-50">
+                    <Mic size={20} />
+                  </button>
+                  <Button
+                    aria-label="Send message"
+                    type="submit"
+                    size="icon"
+                    disabled={!hasRunLanding || isTyping || isRunningAct1 || isActionLimitReached}
+                    variant="outlineAccent"
+                    className="shrink-0 border-transparent hover:border-[hsl(var(--accent))]"
+                  >
+                    <ArrowUp className="h-5 w-5" strokeWidth={2.5} />
+                  </Button>
+                </>
+              )}
             </div>
           </form>
 
@@ -208,7 +250,7 @@ export default function ChatConversation({
                 key={chip}
                 type="button"
                 onClick={() => onChipClick(chip)}
-                disabled={isTyping || isRunningAct1 || isActionLimitReached}
+                disabled={isInputDisabled}
                 className={`suggestion-chip pointer-events-auto shrink-0 disabled:cursor-not-allowed disabled:opacity-50 ${animateAct1Chips ? "fade-in" : ""}`}
                 style={animateAct1Chips ? { animationDelay: `${index * 80}ms` } : undefined}
               >

@@ -4,7 +4,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { client } from "@/lib/openai";
 import { getVideoCatalog } from "@/lib/videoCatalog";
-import { assistantReplySchema, parseReply } from "@/lib/llm/assistantSchema";
+import { assistantReplySchema, parseReply, readVideoSelection } from "@/lib/llm/assistantSchema";
 
 export const runtime = "nodejs";
 const OPENAI_TIMEOUT_MS = 20000;
@@ -36,7 +36,6 @@ async function loadExamplesPrompt(): Promise<string> {
 
 export async function POST(req: NextRequest) {
   try {
-    const start = performance.now();
     const body = (await req.json().catch(() => ({}))) as {
       text?: string;
       input?: any[];
@@ -99,7 +98,6 @@ ${textOnly ? "This is a commentary turn. Use action none and empty videoIds." : 
     }
 
     // Call the model using the running log
-    const modelStart = performance.now();
     let resp;
     const openAiController = new AbortController();
     const openAiTimeout = setTimeout(
@@ -107,26 +105,73 @@ ${textOnly ? "This is a commentary turn. Use action none and empty videoIds." : 
       OPENAI_TIMEOUT_MS
     );
 
-    try {
-      resp = await client.responses.create(
-        {
-          model: "gpt-4.1-mini",
-          instructions: fullInstructions,
-          input: input_list,
-          text: {
-            format: {
-              type: "json_schema",
-              name: "assistant_reply",
-              strict: true,
-              schema: assistantReplySchema(ids, textOnly),
-            },
-          },
+    const params = {
+      model: "gpt-4.1-mini",
+      instructions: fullInstructions,
+      input: input_list,
+      text: {
+        format: {
+          type: "json_schema" as const,
+          name: "assistant_reply",
+          strict: true,
+          schema: assistantReplySchema(ids, textOnly),
         },
-        {
-          timeout: OPENAI_TIMEOUT_MS,
-          signal: openAiController.signal,
-        }
-      );
+      },
+    };
+    const options = { timeout: OPENAI_TIMEOUT_MS, signal: openAiController.signal };
+
+    // Older clients and commentary turns still use the original JSON response.
+    if (!textOnly && req.headers.get("accept") === "application/x-ndjson") {
+      const encoder = new TextEncoder();
+      const bodyStream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          function send(event: unknown) {
+            controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"));
+          }
+          try {
+            const events = await client.responses.create({ ...params, stream: true }, options);
+            let raw = "";
+            let checked = false;
+            for await (const event of events) {
+              if (event.type === "response.output_text.delta") {
+                raw += event.delta;
+                if (!checked && raw.includes("]")) {
+                  checked = true;
+                  const video = readVideoSelection(raw, ids);
+                  if (video) send({ video });
+                }
+              } else if (event.type === "response.completed") {
+                const reply = parseReply(raw, ids, false);
+                send({ ...reply, status: "completed" });
+                controller.close();
+                return;
+              }
+            }
+            throw new Error("Missing completed event");
+          } catch {
+            if (!openAiController.signal.aborted || controller.desiredSize !== null) {
+              send({ error: "Incomplete reply" });
+              controller.close();
+            }
+          } finally {
+            clearTimeout(openAiTimeout);
+          }
+        },
+        cancel() {
+          openAiController.abort();
+        },
+      });
+      return new Response(bodyStream, {
+        headers: {
+          "Content-Type": "application/x-ndjson; charset=utf-8",
+          "Cache-Control": "no-store, no-transform",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
+
+    try {
+      resp = await client.responses.create(params, options);
     } catch (err: any) {
       if (isTimeoutError(err)) {
         console.warn(
@@ -150,9 +195,7 @@ ${textOnly ? "This is a commentary turn. Use action none and empty videoIds." : 
       return Response.json({ error: "Incomplete assistant reply" }, { status: 502 });
     }
     const reply = parseReply(resp.output_text, ids, textOnly);
-    return Response.json({ ...reply, status: resp.status }, { headers: {
-      "x-turn-time": [Math.round(modelStart-start), Math.round(performance.now()-modelStart), resp.usage?.input_tokens, resp.usage?.input_tokens_details?.cached_tokens, resp.usage?.output_tokens].join(",")
-    }});
+    return Response.json({ ...reply, status: resp.status });
   } catch (err: any) {
     console.error("❌ /api/route error:", err);
     return new Response(

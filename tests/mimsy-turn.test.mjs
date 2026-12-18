@@ -45,3 +45,44 @@ test("one request per action, keeping choices but dropping temporary instruction
   assert.equal(log.length, 10);
   assert.ok(!JSON.stringify(log).includes("comment only"));
 });
+
+import { readVideoSelection } from "../lib/llm/assistantSchema.ts";
+
+test("only launch a complete single catalog selection", () => {
+  for (const videoIds of [[], ["bus","quantum"], ["unknown"], ["bus"]]) {
+    const json = JSON.stringify({ ...reply, videoIds });
+    const end = json.indexOf("]");
+    assert.equal(readVideoSelection(json.slice(0, end), ids), undefined);
+    assert.equal(readVideoSelection(json.slice(0, end + 1), ids), videoIds.join() === "bus" ? "bus" : undefined);
+  }
+  assert.equal(readVideoSelection(JSON.stringify({ ...reply, action: "none" }), ids), undefined);
+});
+
+test("play before completion, reconstruct split unicode and persist one turn", async t => {
+  let stream;
+  const body = new ReadableStream({ start(c) { stream = c; } });
+  t.mock.method(globalThis, "fetch", async () => new Response(body, {
+    headers: { "content-type": "application/x-ndjson" },
+  }));
+  const seen = [];
+  const pending = sendTurn({ log: [], userText: "bus", onVideo: id => seen.push(id) });
+  const send = obj => {
+    for (const byte of new TextEncoder().encode(JSON.stringify(obj) + "\n")) stream.enqueue(Uint8Array.of(byte));
+  };
+  send({ video: "bus" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, ["bus"]);
+  send({ ...reply, text: "Bus 🚌", status: "completed" });
+  stream.close();
+  const turn = await pending;
+  assert.equal(turn.text, "Bus 🚌");
+  assert.equal(turn.nextLog.length, 2);
+  assert.deepEqual(seen, ["bus"]);
+});
+
+test("reject a stream that ends before confirmation", async t => {
+  t.mock.method(globalThis, "fetch", async () => new Response('{"video":"bus"}\n', {
+    headers: { "content-type": "application/x-ndjson" },
+  }));
+  await assert.rejects(sendTurn({ log: [], userText: "test", onVideo() {} }), /Incomplete/);
+});

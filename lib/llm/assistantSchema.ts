@@ -40,3 +40,19 @@ export function parseReply(raw: string, ids: string[], textOnly: boolean): Assis
   if (action === "show_videos" && !videoIds.length) throw new Error("No matching video");
   return { action, videoIds, text: reply.text.trim(), chips: reply.chips.map(chip => chip.trim()) };
 }
+
+// The strict schema emits action and videoIds first. Only act on a complete
+// array with one known ID. Unexpected formatting falls back to the final reply.
+export function readVideoSelection(prefix: string, ids: string[]): string | undefined {
+  const end = prefix.indexOf("]");
+  if (end < 0) return;
+  try {
+    const partial = JSON.parse(prefix.slice(0, end + 1) + "}");
+    if (partial.action === "show_videos" && Array.isArray(partial.videoIds) &&
+        partial.videoIds.length === 1 && ids.includes(partial.videoIds[0])) {
+      return partial.videoIds[0];
+    }
+  } catch {
+    // Incomplete or unrecognized prefix.
+  }
+}

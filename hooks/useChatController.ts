@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { usePendingDots } from "@/hooks/useChatHooks";
+import { useDictation } from "@/hooks/useDictation";
 import { useIdlePrompt } from "@/hooks/useIdlePrompt";
 import { useVideoNudges } from "@/hooks/useVideoNudges";
 import { compactLog } from "@/lib/llm/compactLog";
@@ -42,6 +42,7 @@ type ApplyTurnResponseInput = {
 export function useChatController(initialVideos: VideoItem[]) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const voice = useDictation(input, setInput);
   const [log, setLog] = useState<any[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [hasRunLanding, setHasRunLanding] = useState(false);
@@ -203,7 +204,7 @@ export function useChatController(initialVideos: VideoItem[]) {
 
   const { handleVideoPlayingChange } = useIdlePrompt({
     enabled: hasRunLanding && phase === "chat",
-    isTyping,
+    isTyping: isTyping || voice.busy,
     isRunningAct1,
     onIdle: handleIdleTimeout,
   });
@@ -337,7 +338,7 @@ export function useChatController(initialVideos: VideoItem[]) {
     appendMessage,
     setSuggestionChips,
     setIsTyping,
-    isTyping,
+    isTyping: isTyping || voice.busy,
     isRunningAct1,
     handleShowAllVideos,
     handleShowContactCard,
@@ -375,13 +376,13 @@ export function useChatController(initialVideos: VideoItem[]) {
   const startPlayer = (videoId: string) => {
     const lineId = crypto.randomUUID();
     const playerId = crypto.randomUUID();
-    appendMessage({ id: lineId, role: "assistant", text: "…" });
+    appendMessage({ id: lineId, role: "assistant", text: "", videoIntro: true, pending: true });
     appendMessage({ id: playerId, role: "widget", type: "hero", videoId });
     return {
       videoId,
       finish(text: string, chips?: string[]) {
         setMessages(prev => prev.map(msg =>
-          msg.id === lineId && msg.role === "assistant" ? { ...msg, text, chips } : msg
+          msg.id === lineId && msg.role === "assistant" ? { ...msg, text, chips, pending: false } : msg
         ));
         setChipsOrFallback(chips);
       },
@@ -392,7 +393,7 @@ export function useChatController(initialVideos: VideoItem[]) {
   };
 
   const handleOpenVideo = async (video: VideoItem) => {
-    if (isTyping || isRunningAct1) return;
+    if (isTyping || isRunningAct1 || voice.busy) return;
     if (!registerUserAction()) return;
 
     const syntheticMessage =
@@ -513,11 +514,12 @@ export function useChatController(initialVideos: VideoItem[]) {
     const trimmed = text.trim();
     if (!trimmed) return;
     if (isTyping || isRunningAct1) return;
-    if (!hasRunLanding) return;
+    if (!hasRunLanding || voice.busy) return;
     if (!registerUserAction()) return;
 
     const userMessage: Message = { id: crypto.randomUUID(), role: "user", text: trimmed };
     appendMessage(userMessage);
+    if (voice.notice) voice.cancel();
     setInput("");
 
     if (typeof window !== "undefined") {
@@ -566,7 +568,7 @@ export function useChatController(initialVideos: VideoItem[]) {
     await submitMessage(input);
   }
 
-  const dots = usePendingDots(isTyping && !isRunningAct1);
+
 
   const activeChips = hasRunLanding
     ? suggestionChips.length
@@ -581,8 +583,9 @@ export function useChatController(initialVideos: VideoItem[]) {
   };
 
   const handleInputChange = useCallback((value: string) => {
+    if (voice.notice) voice.cancel();
     setInput(value.slice(0, MAX_INPUT_CHARS));
-  }, []);
+  }, [voice.notice, voice.cancel]);
 
   const hasReachedActionLimit = actionCount >= MAX_USER_ACTIONS;
 
@@ -596,7 +599,7 @@ export function useChatController(initialVideos: VideoItem[]) {
     hasRunLanding,
     animateAct1Chips,
     activeChips,
-    dots,
+    voice,
     scrollRef,
     videosById,
     hasReachedActionLimit,

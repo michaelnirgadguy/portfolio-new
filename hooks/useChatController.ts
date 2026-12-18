@@ -257,7 +257,7 @@ export function useChatController(initialVideos: VideoItem[]) {
             [
               {
                 role: "assistant",
-                content: JSON.stringify({ text: DIRECT_GREETING, chips: DIRECT_GREETING_CHIPS }),
+                content: JSON.stringify({ action: "none", videoIds: [], text: DIRECT_GREETING, chips: DIRECT_GREETING_CHIPS }),
               },
             ],
             MAX_LOG_ENTRIES,
@@ -362,7 +362,7 @@ export function useChatController(initialVideos: VideoItem[]) {
     if (!registerUserAction()) return;
 
     const syntheticMessage =
-      "<instructions> do not call any tools. do not repeat the title or client as they already appear on screen.. Provide one short, enthusiastic line reacting to their choice and keep the conversation moving. </instructions>";
+      "<instructions> use action none. do not repeat the title or client as they already appear on screen.. Provide one short, enthusiastic line reacting to their choice and keep the conversation moving. </instructions>";
 
     setIsTyping(true);
 
@@ -457,7 +457,7 @@ export function useChatController(initialVideos: VideoItem[]) {
       compactLog(
         [
           { role: "user", content: `generate for me: ${idea}` },
-          { role: "assistant", content: JSON.stringify({ text: ACT1_OFFER, chips: ACT1_CHIPS }) },
+          { role: "assistant", content: JSON.stringify({ action: "none", videoIds: [], text: ACT1_OFFER, chips: ACT1_CHIPS }) },
         ],
         MAX_LOG_ENTRIES,
       ),

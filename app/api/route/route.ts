@@ -36,6 +36,7 @@ async function loadExamplesPrompt(): Promise<string> {
 
 export async function POST(req: NextRequest) {
   try {
+    const start = performance.now();
     const body = (await req.json().catch(() => ({}))) as {
       text?: string;
       input?: any[];
@@ -98,6 +99,7 @@ ${textOnly ? "This is a commentary turn. Use action none and empty videoIds." : 
     }
 
     // Call the model using the running log
+    const modelStart = performance.now();
     let resp;
     const openAiController = new AbortController();
     const openAiTimeout = setTimeout(
@@ -148,7 +150,9 @@ ${textOnly ? "This is a commentary turn. Use action none and empty videoIds." : 
       return Response.json({ error: "Incomplete assistant reply" }, { status: 502 });
     }
     const reply = parseReply(resp.output_text, ids, textOnly);
-    return Response.json({ ...reply, status: resp.status });
+    return Response.json({ ...reply, status: resp.status }, { headers: {
+      "x-turn-time": [Math.round(modelStart-start), Math.round(performance.now()-modelStart), resp.usage?.input_tokens, resp.usage?.input_tokens_details?.cached_tokens, resp.usage?.output_tokens].join(",")
+    }});
   } catch (err: any) {
     console.error("❌ /api/route error:", err);
     return new Response(

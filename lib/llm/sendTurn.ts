@@ -26,6 +26,7 @@ export async function sendTurn(opts: {
     ? [...persistedLog, { role: "user", content: syntheticAfterUser }]
     : persistedLog;
 
+  const started = performance.now();
   const response = await fetch("/api/route", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -34,6 +35,9 @@ export async function sendTurn(opts: {
   if (!response.ok) throw new Error(`Mimsy request failed (${response.status})`);
 
   const { action, videoIds, text, chips, status }: AssistantReply & { status: string } = await response.json();
+  if (new URLSearchParams(location.search).has("mimsyTiming")) {
+    console.info("MimsyTiming", response.headers.get("x-turn-time"), Math.round(performance.now()-started));
+  }
   const assistant = { role: "assistant", content: JSON.stringify({ action, videoIds, text, chips }) };
   return {
     text,

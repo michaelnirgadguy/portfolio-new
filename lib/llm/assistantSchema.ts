@@ -1,22 +1,42 @@
+const actions = ["none", "show_videos", "show_all_videos", "show_contact_card", "dark_mode", "light_mode"] as const;
+
 export type AssistantReply = {
+  action: (typeof actions)[number];
+  videoIds: string[];
   text: string;
   chips: string[];
 };
 
-export const assistantReplySchema = {
-  type: "object",
-  description: "Validated payload returned by the assistant.",
-  properties: {
-    text: {
-      type: "string",
-      description: "Primary assistant reply text to render in the chat bubble.",
+export function assistantReplySchema(ids: string[], textOnly: boolean) {
+  return {
+    type: "object",
+    additionalProperties: false,
+    properties: {
+      action: { type: "string", enum: textOnly ? ["none"] : [...actions] },
+      videoIds: {
+        type: "array",
+        items: ids.length ? { type: "string", enum: ids } : { type: "string" },
+      },
+      text: { type: "string" },
+      chips: { type: "array", items: { type: "string" }, minItems: 3, maxItems: 3 },
     },
-    chips: {
-      type: "array",
-      description: "Suggestion chips to surface for the next user turn.",
-      items: { type: "string" },
-    },
-  },
-  required: ["text", "chips"],
-  additionalProperties: false,
-} as const;
+    required: ["action", "videoIds", "text", "chips"],
+  };
+}
+
+export function parseReply(raw: string, ids: string[], textOnly: boolean): AssistantReply {
+  const reply: AssistantReply = JSON.parse(raw);
+  if (
+    !actions.includes(reply.action) || !Array.isArray(reply.videoIds) ||
+    typeof reply.text !== "string" || !reply.text.trim() ||
+    !Array.isArray(reply.chips) || reply.chips.length !== 3 ||
+    !reply.chips.every(chip => typeof chip === "string" && chip.trim())
+  ) throw new Error("Invalid assistant reply");
+
+  const action = textOnly ? "none" : reply.action;
+  const videoIds = action === "show_videos"
+    ? Array.from(new Set(reply.videoIds.filter(id => ids.includes(id))))
+    : [];
+  if (action === "show_videos" && !videoIds.length) throw new Error("No matching video");
+  return { action, videoIds, text: reply.text.trim(), chips: reply.chips.map(chip => chip.trim()) };
+}

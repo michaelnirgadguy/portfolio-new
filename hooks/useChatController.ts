@@ -357,6 +357,26 @@ export function useChatController(initialVideos: VideoItem[]) {
     [handlePlayed5s, trackSeenVideo],
   );
 
+  // Keep the player keyed and mounted while the rest of the reply arrives.
+  const startPlayer = (videoId: string) => {
+    const lineId = crypto.randomUUID();
+    const playerId = crypto.randomUUID();
+    appendMessage({ id: lineId, role: "assistant", text: "…" });
+    appendMessage({ id: playerId, role: "widget", type: "hero", videoId });
+    return {
+      videoId,
+      finish(text: string, chips?: string[]) {
+        setMessages(prev => prev.map(msg =>
+          msg.id === lineId && msg.role === "assistant" ? { ...msg, text, chips } : msg
+        ));
+        setChipsOrFallback(chips);
+      },
+      remove() {
+        setMessages(prev => prev.filter(msg => msg.id !== lineId && msg.id !== playerId));
+      },
+    };
+  };
+
   const handleOpenVideo = async (video: VideoItem) => {
     if (isTyping || isRunningAct1) return;
     if (!registerUserAction()) return;
@@ -365,6 +385,7 @@ export function useChatController(initialVideos: VideoItem[]) {
       "<instructions> use action none. do not repeat the title or client as they already appear on screen.. Provide one short, enthusiastic line reacting to their choice and keep the conversation moving. </instructions>";
 
     setIsTyping(true);
+    const player = startPlayer(video.id);
 
     try {
       const response = await sendTurn({
@@ -374,17 +395,11 @@ export function useChatController(initialVideos: VideoItem[]) {
         seenVideoIds: getSeenVideoIds(),
       });
 
-      applyTurnResponse(response);
-      handleShowVideos([video.id]);
+      player.finish(response.text, response.chips);
       setLog(compactLog(response.nextLog, MAX_LOG_ENTRIES));
     } catch (err) {
       console.error(err);
-      appendMessage({
-        id: crypto.randomUUID(),
-        role: "assistant",
-        text: "Hmm, the wheel slipped. Try again?",
-      });
-      handleShowVideos([video.id]);
+      player.finish(video.title);
     } finally {
       setIsTyping(false);
     }
@@ -496,17 +511,36 @@ export function useChatController(initialVideos: VideoItem[]) {
     setChatInputPlaceholder(RETURNING_CHAT_PLACEHOLDER);
 
     setIsTyping(true);
+    let player: ReturnType<typeof startPlayer> | undefined;
     try {
       const response = await sendTurn({
         log,
         userText: trimmed,
+        onVideo: id => {
+          if (!player && videosById.has(id)) player = startPlayer(id);
+        },
         seenVideoIds: getSeenVideoIds(),
       });
 
-      applyTurnResponse(response);
+      const queue = response.pendingVideoQueues[0];
+      if (player && queue?.length === 1 && queue[0] === player.videoId) {
+        player.finish(response.text, response.chips);
+      } else {
+        player?.remove();
+        applyTurnResponse(response);
+      }
       setLog(compactLog(response.nextLog, MAX_LOG_ENTRIES));
     } catch (err) {
       console.error(err);
+      if (player) {
+        const title = videosById.get(player.videoId)?.title || "Here you go!";
+        player.finish(title);
+        setLog(compactLog([...log, { role: "user", content: trimmed }, {
+          role: "assistant",
+          content: JSON.stringify({ action: "show_videos", videoIds: [player.videoId], text: title, chips: FALLBACK_CHIPS }),
+        }], MAX_LOG_ENTRIES));
+        return;
+      }
       appendMessage({
         id: crypto.randomUUID(),
         role: "assistant",
@@ -533,10 +567,7 @@ export function useChatController(initialVideos: VideoItem[]) {
   const handleChipClick = (chip: string) => {
     if (isTyping || isRunningAct1) return;
 
-    setInput(chip);
-    setTimeout(() => {
-      submitMessage(chip);
-    }, 300);
+    void submitMessage(chip);
   };
 
   const handleInputChange = useCallback((value: string) => {

@@ -32,6 +32,9 @@ export async function sendTurn(opts: {
     headers: { "content-type": "application/json", accept: opts.onVideo ? "application/x-ndjson" : "application/json" },
     body: JSON.stringify({ input: modelInputLog, seenVideoIds, textOnly: Boolean(syntheticAfterUser) }),
   });
+  if (typeof window !== "undefined" && location.search.includes("mimsyTrial")) {
+    console.info("Trial model", response.headers.get("x-mimsy-model"));
+  }
   if (!response.ok) throw new Error(`Mimsy request failed (${response.status})`);
 
   const { action, videoIds, text, chips, status } = await readTurn(response, opts.onVideo);

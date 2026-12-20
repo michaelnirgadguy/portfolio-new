@@ -1,3 +1,4 @@
+import { trialModel } from "@/lib/llm/modelTrial";
 // app/api/route/route.ts
 import { NextRequest } from "next/server";
 import { promises as fs } from "fs";
@@ -105,8 +106,12 @@ ${textOnly ? "This is a commentary turn. Use action none and empty videoIds." : 
       OPENAI_TIMEOUT_MS
     );
 
+    const chosen = trialModel(req);
+    // The installed SDK predates the "none" effort, but forwards request fields.
+const noReasoning: Record<string, unknown> = { reasoning: { effort: "none" } } as const;
     const params = {
-      model: "gpt-4.1-mini",
+      model: chosen || "gpt-4.1-mini",
+      ...(chosen ? noReasoning : {}),
       instructions: fullInstructions,
       input: input_list,
       text: {
@@ -165,6 +170,7 @@ ${textOnly ? "This is a commentary turn. Use action none and empty videoIds." : 
         headers: {
           "Content-Type": "application/x-ndjson; charset=utf-8",
           "Cache-Control": "no-store, no-transform",
+          "x-mimsy-model": params.model,
           "X-Content-Type-Options": "nosniff",
         },
       });

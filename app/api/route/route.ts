@@ -60,7 +60,10 @@ prefer showing videos the user hasn't seen yet.
     const ids = videos.map(video => video.id);
     const textOnly = body.textOnly === true;
     const thinCatalog = videos.map(
-      ({ url, thumbnail, long_description, related_ids, ...rest }) => rest
+      ({ url, thumbnail, long_description, related_ids, my_roles, ...rest }) => ({
+        ...rest,
+        michael_roles: my_roles,
+      })
     );
 
     const catalogBlock = `

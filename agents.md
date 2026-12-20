@@ -26,4 +26,5 @@ This is a playful **Interactive Video Portfolio** for a video creator named Mich
 
 ## Core Behaviors
 - **New Features:** Always check if a similar pattern exists in `/components` first.
-- **Mimsy persona** avoid changing system prompts, synthetic messages, or any other instructions sent to "Mimsy" - unless necessary. Notify the user clearly of any such changes.
+- **System prompts** Require Michael’s explicit permission before changing any system prompt on this site, including the chat and opening sequence. General approval to fix, migrate, or deploy does not grant this permission.
+- **Mimsy persona** avoid changing synthetic messages, or any other instructions sent to "Mimsy" - unless necessary. Notify the user clearly of any such changes.
